@@ -159,18 +159,18 @@
 
     function getIconForType(typeText) {
       const t = String(typeText || '').toLowerCase();
-      let imgFile = 'lights.png';
+      let imgFile = 'lights.jpg.png';
       let extraClass = '';
       let size = 44;
 
       if (t.includes('griswold')) {
-        imgFile = 'griswold.jpg';
+        imgFile = 'griswold.jpg.png';
         extraClass = 'custom-pin-griswold';
         size = 50;
       } else if (t.includes('event') || t.includes('activity') || t.includes('community')) {
-        imgFile = 'community.png';
+        imgFile = 'community.jpg.png';
       } else if (t.includes('light')) {
-        imgFile = 'lights.png';
+        imgFile = 'lights.jpg.png';
       }
 
       return L.divIcon({
