@@ -94,8 +94,13 @@
     .popup-media {
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 8px;
       margin-bottom: 8px;
+    }
+    .popup-media-item {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
     }
     .popup-img {
       width: 100%;
@@ -103,6 +108,7 @@
       object-fit: cover;
       border-radius: 8px;
       display: block;
+      background: #f1f5f9;
     }
     .popup-file-link {
       font-size: 0.82rem;
@@ -184,6 +190,20 @@
       return idMatch ? idMatch[1] : '';
     }
 
+    function handleImageError(imgEl, fileId) {
+      if (!fileId) {
+        imgEl.style.display = 'none';
+        return;
+      }
+      const fallbackUrl = `https://lh3.googleusercontent.com/d/${fileId}`;
+      if (!imgEl.dataset.triedFallback && imgEl.src !== fallbackUrl) {
+        imgEl.dataset.triedFallback = 'true';
+        imgEl.src = fallbackUrl;
+      } else {
+        imgEl.style.display = 'none';
+      }
+    }
+
     function buildMediaHtml(rawMedia) {
       if (!rawMedia) return '';
 
@@ -196,17 +216,22 @@
 
       const items = urls.map((url, idx) => {
         const fileId = extractDriveId(url);
-        const imgSrc = fileId ? `https://lh3.googleusercontent.com/d/${fileId}` : url;
+        const imgSrc = fileId
+          ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w800`
+          : url;
+
         return `
-          <img
-            src="${escapeHtml(imgSrc)}"
-            class="popup-img"
-            alt="Submitted display photo ${idx + 1}"
-            onerror="this.style.display='none';"
-          />
-          <a class="popup-file-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">
-            View uploaded file ${urls.length > 1 ? idx + 1 : ''} in Google Drive ↗
-          </a>
+          <div class="popup-media-item">
+            <img
+              src="${escapeHtml(imgSrc)}"
+              class="popup-img"
+              alt="Submitted display photo ${idx + 1}"
+              onerror="handleImageError(this, '${escapeHtml(fileId)}')"
+            />
+            <a class="popup-file-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">
+              View uploaded file ${urls.length > 1 ? idx + 1 : ''} in Google Drive ↗
+            </a>
+          </div>
         `;
       });
 
