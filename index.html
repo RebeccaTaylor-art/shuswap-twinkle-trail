@@ -74,23 +74,20 @@
     .btn:hover {
       background: #b91c1c;
     }
-    .pin-badge {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 32px;
-      height: 32px;
-      border-radius: 50%;
+    .custom-pin {
+      width: 44px;
+      height: 44px;
+      border-radius: 8px;
       border: 2px solid #ffffff;
-      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
-      font-size: 17px;
-      line-height: 1;
-      transform: translate(-8px, -8px);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.5);
+      object-fit: contain;
+      display: block;
+      background: #0f172a;
     }
-    .pin-lights { background: #eab308; }
-    .pin-griswold { background: #dc2626; width: 36px; height: 36px; font-size: 19px; transform: translate(-10px, -10px); }
-    .pin-event { background: #7c3aed; }
-    .pin-other { background: #0284c7; }
+    .custom-pin-griswold {
+      width: 50px;
+      height: 50px;
+    }
     .popup-title { font-weight: 700; font-size: 1rem; margin-bottom: 4px; color: #0f172a; }
     .popup-meta { font-size: 0.85rem; color: #475569; margin-bottom: 6px; }
     .popup-desc { font-size: 0.9rem; color: #1e293b; margin-bottom: 8px; white-space: pre-line; }
@@ -122,11 +119,11 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.7.1/papaparse.min.js"></script>
   <script>
-    // 1. Paste your published Google Sheet CSV link inside the single quotes below:
-    const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSusGA_jPsB_cFB8ZCyr8sA6C7rZuzchioqsZ2VtOp53HGFgFXJUxUfmZtMFhcM6K13d3m-eEfw7hFz/pub?gid=976255138&single=true&output=csv';
+    // 1. Replace with your published Google Sheet CSV URL (for 'Form Responses 2'):
+    const CSV_URL = 'PASTE_YOUR_PUBLISHED_CSV_URL_HERE';
 
-    // 2. Your Google Form short link:
-    const FORM_URL = 'https://docs.google.com/forms/d/e/1FAIpQLScU7Tp0O1hLgAzcQA8_PaeByN6QxCRV2B5JHOtOz9_Fr1Qpug/viewform?usp=header';
+    // 2. Your direct Google Form responder link (/viewform):
+    const FORM_URL = 'https://docs.google.com/forms/d/19wy5xSewUsrkfmO8WGbAjqqcd7-1gpyDexzY9ZuwYic/viewform';
 
     document.getElementById('addBtn').href = FORM_URL;
 
@@ -162,26 +159,26 @@
 
     function getIconForType(typeText) {
       const t = String(typeText || '').toLowerCase();
-      let cls = 'pin-other';
-      let glyph = '✨';
+      let imgFile = 'lights.png';
+      let extraClass = '';
+      let size = 44;
 
       if (t.includes('griswold')) {
-        cls = 'pin-griswold';
-        glyph = '🎅';
+        imgFile = 'griswold.jpg';
+        extraClass = 'custom-pin-griswold';
+        size = 50;
       } else if (t.includes('event') || t.includes('activity') || t.includes('community')) {
-        cls = 'pin-event';
-        glyph = '🎁';
+        imgFile = 'community.png';
       } else if (t.includes('light')) {
-        cls = 'pin-lights';
-        glyph = '🎄';
+        imgFile = 'lights.png';
       }
 
       return L.divIcon({
         className: '',
-        html: `<div class="pin-badge ${cls}">${glyph}</div>`,
-        iconSize: [16, 16],
-        iconAnchor: [0, 0],
-        popupAnchor: [8, -10]
+        html: `<img src="${imgFile}" class="custom-pin ${extraClass}" alt="" />`,
+        iconSize: [size, size],
+        iconAnchor: [size / 2, size / 2],
+        popupAnchor: [0, -(size / 2)]
       });
     }
 
