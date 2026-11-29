@@ -47,11 +47,12 @@
       display: flex;
       flex-direction: column;
       gap: 8px;
-      max-width: min(440px, calc(100vw - 24px));
+      width: min(430px, calc(100vw - 24px));
+      flex-shrink: 0;
     }
     .panel {
       pointer-events: auto;
-      background: rgba(15, 23, 42, 0.92);
+      background: rgba(15, 23, 42, 0.94);
       backdrop-filter: blur(8px);
       border: 1px solid rgba(255, 255, 255, 0.14);
       border-radius: 12px;
@@ -61,6 +62,7 @@
       flex-wrap: wrap;
       gap: 8px;
       align-items: center;
+      flex-shrink: 0;
     }
     .title-row {
       width: 100%;
@@ -72,7 +74,7 @@
     .title {
       font-weight: 700;
       font-size: 1rem;
-      margin-right: 4px;
+      white-space: nowrap;
     }
     .info-toggle {
       background: rgba(255, 255, 255, 0.1);
@@ -83,12 +85,13 @@
       font-size: 0.78rem;
       font-weight: 600;
       cursor: pointer;
+      white-space: nowrap;
     }
     .info-toggle:hover {
       background: rgba(255, 255, 255, 0.18);
     }
     .map-summary {
-      background: rgba(15, 23, 42, 0.94);
+      background: rgba(15, 23, 42, 0.95);
       backdrop-filter: blur(10px);
       border: 1px solid rgba(255, 255, 255, 0.14);
       border-radius: 12px;
@@ -123,6 +126,7 @@
       font-family: inherit;
       line-height: 1.2;
       cursor: pointer;
+      white-space: nowrap;
     }
     select {
       background: #1e293b;
@@ -316,4 +320,278 @@
     <div class="left-stack">
       <div class="panel">
         <div class="title-row">
-          <span class="title">🎄 Sh
+          <span class="title">🎄 Shuswap Twinkle Trail</span>
+          <button id="toggleSummaryBtn" class="info-toggle" type="button" aria-expanded="true">Hide Info</button>
+        </div>
+        <select id="categoryFilter" aria-label="Filter by Display Type">
+          <option value="ALL">All Displays</option>
+          <option value="Festive Lights">Festive Lights</option>
+          <option value="Full Griswold">Full Griswold</option>
+          <option value="Community Event / Activity">Community Event / Activity</option>
+        </select>
+        <span id="pinCount" style="font-size: 0.85rem; color: #cbd5e1;">Loading stops…</span>
+      </div>
+
+      <div id="mapSummary" class="map-summary">
+        <p>You've decorated your home, business or community space to make the season bright. Get it on the Shuswap Twinkle Trail!</p>
+        <p>This festive map showcases the beautiful displays of holiday lights and decorations.</p>
+        <p>Click the green "Plan your route" button to create your perfect path for exploring a winter wonderland during the holiday season. Complete the journey with tunes and hot cocoa for magic you'll always remember.</p>
+        <p>Have questions? Email <a href="mailto:Rebecca@TaylorPR.ca">Rebecca@TaylorPR.ca</a>.</p>
+        <p>Thanks for being a part of this great community.</p>
+      </div>
+    </div>
+
+    <div class="panel">
+      <button id="toggleRouteBtn" class="btn-route" type="button">Plan your route (<span id="routeCount">0</span>)</button>
+      <a id="addBtn" class="btn" href="#" target="_blank" rel="noopener noreferrer">+ Add Your Display</a>
+    </div>
+  </div>
+
+  <aside id="routeDrawer" class="route-drawer" aria-label="Driving Route Builder">
+    <div class="route-header">
+      <span>🚗 Driving Route Builder</span>
+      <button id="closeRouteBtn" class="small-btn" type="button">✕</button>
+    </div>
+    <div id="routeStats" class="route-stats">
+      Click "+ Add to Route" on any map pin or add all visible stops to plan a drive.
+    </div>
+    <div id="routeList" class="route-list"></div>
+    <div class="route-actions">
+      <a id="openGoogleMapsRoute" class="route-gmaps-btn" href="#" target="_blank" rel="noopener noreferrer" style="display:none;">
+        Open Full Route in Google Maps ↗
+      </a>
+      <div style="display:flex; gap:6px;">
+        <button id="addVisibleBtn" class="small-btn" type="button" style="flex:1; padding:7px;">+ Add Visible Stops</button>
+        <button id="clearRouteBtn" class="small-btn" type="button" style="padding:7px;">Clear</button>
+      </div>
+    </div>
+  </aside>
+
+  <div id="map"></div>
+
+  <!-- Leaflet 1.9.4 JS & PapaParse 5.7.1 JS -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.7.1/papaparse.min.js"></script>
+  <script>
+    const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSusGA_jPsB_cFB8ZCyr8sA6C7rZuzchioqsZ2VtOp53HGFgFXJUxUfmZtMFhcM6K13d3m-eEfw7hFz/pub?gid=976255138&single=true&output=csv';
+    const FORM_URL = 'https://docs.google.com/forms/d/e/1FAIpQLScU7Tp0O1hLgAzcQA8_PaeByN6QxCRV2B5JHOtOz9_Fr1Qpug/viewform?usp=preview';
+
+    document.getElementById('addBtn').href = FORM_URL;
+
+    document.getElementById('toggleSummaryBtn').addEventListener('click', (e) => {
+      const summary = document.getElementById('mapSummary');
+      const isCollapsed = summary.classList.toggle('collapsed');
+      e.target.textContent = isCollapsed ? 'About Map' : 'Hide Info';
+      e.target.setAttribute('aria-expanded', String(!isCollapsed));
+    });
+
+    let map;
+    let markerLayer;
+    let routeLayer;
+    let allStops = [];
+    let routeStops = [];
+
+    function findValue(row, prefixes) {
+      const keys = Object.keys(row || {});
+      for (const prefix of prefixes) {
+        const match = keys.find(k => k.trim().toLowerCase().startsWith(prefix.toLowerCase()));
+        if (match && row[match] && String(row[match]).trim() !== '') {
+          return String(row[match]).trim();
+        }
+      }
+      return '';
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function extractDriveId(url) {
+      const trimmed = String(url || '').trim();
+      const idMatch = trimmed.match(/[?&]id=([a-zA-Z0-9_-]+)/) || trimmed.match(/\/d\/([a-zA-Z0-9_-]+)/);
+      return idMatch ? idMatch[1] : '';
+    }
+
+    window.handleImageError = function(imgEl, fileId) {
+      if (!fileId) {
+        imgEl.style.display = 'none';
+        return;
+      }
+      const fallbackUrl = `https://lh3.googleusercontent.com/d/${fileId}`;
+      if (!imgEl.dataset.triedFallback && imgEl.src !== fallbackUrl) {
+        imgEl.dataset.triedFallback = 'true';
+        imgEl.src = fallbackUrl;
+      } else {
+        imgEl.style.display = 'none';
+      }
+    };
+
+    function buildMediaHtml(rawMedia) {
+      if (!rawMedia) return '';
+
+      const urls = rawMedia
+        .split(/[\s,]+/)
+        .map(u => u.trim())
+        .filter(u => /^https?:\/\//i.test(u));
+
+      if (urls.length === 0) return '';
+
+      const items = urls.map((url, idx) => {
+        const fileId = extractDriveId(url);
+        const imgSrc = fileId
+          ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w800`
+          : url;
+
+        return `
+          <div class="popup-media-item">
+            <img
+              src="${escapeHtml(imgSrc)}"
+              class="popup-img"
+              alt="Submitted display photo ${idx + 1}"
+              onerror="handleImageError(this, '${escapeHtml(fileId)}')"
+            />
+            <a class="popup-file-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">
+              View uploaded file ${urls.length > 1 ? idx + 1 : ''} in Google Drive ↗
+            </a>
+          </div>
+        `;
+      });
+
+      return `<div class="popup-media">${items.join('')}</div>`;
+    }
+
+    function getIconForType(typeText) {
+      const t = String(typeText || '').toLowerCase();
+      let imgFile = 'lights.jpg.png';
+      let extraClass = '';
+      let size = 44;
+
+      if (t.includes('griswold')) {
+        imgFile = 'griswold.jpg.png';
+        extraClass = 'custom-pin-griswold';
+        size = 50;
+      } else if (t.includes('event') || t.includes('activity') || t.includes('community')) {
+        imgFile = 'community.jpg.png';
+      } else if (t.includes('light')) {
+        imgFile = 'lights.jpg.png';
+      }
+
+      return L.divIcon({
+        className: '',
+        html: `<img src="${imgFile}" class="custom-pin ${extraClass}" alt="" />`,
+        iconSize: [size, size],
+        iconAnchor: [size / 2, size / 2],
+        popupAnchor: [0, -(size / 2)]
+      });
+    }
+
+    function isStopInRoute(stopId) {
+      return routeStops.some(s => s.id === stopId);
+    }
+
+    window.toggleRouteStop = function(stopId) {
+      const idx = routeStops.findIndex(s => s.id === stopId);
+      if (idx >= 0) {
+        routeStops.splice(idx, 1);
+      } else {
+        const found = allStops.find(s => s.id === stopId);
+        if (found) routeStops.push(found);
+      }
+      updateRouteUI();
+      renderMarkers(document.getElementById('categoryFilter').value);
+    };
+
+    function moveRouteStop(index, delta) {
+      const target = index + delta;
+      if (target < 0 || target >= routeStops.length) return;
+      const temp = routeStops[index];
+      routeStops[index] = routeStops[target];
+      routeStops[target] = temp;
+      updateRouteUI();
+    }
+
+    window.moveRouteStopFromUi = function(idx, delta) {
+      moveRouteStop(idx, delta);
+    };
+
+    function buildGoogleMapsRouteUrl(stops) {
+      if (stops.length === 0) return '#';
+      const origin = `${stops[0].lat},${stops[0].lng}`;
+      const destination = `${stops[stops.length - 1].lat},${stops[stops.length - 1].lng}`;
+      const waypoints = stops.slice(1, -1).map(s => `${s.lat},${s.lng}`).join('|');
+
+      let url = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}&travelmode=driving`;
+      if (waypoints) {
+        url += `&waypoints=${encodeURIComponent(waypoints)}`;
+      }
+      return url;
+    }
+
+    async function drawDrivingRoute() {
+      if (!routeLayer) return;
+      routeLayer.clearLayers();
+      const statsEl = document.getElementById('routeStats');
+
+      if (routeStops.length < 2) {
+        statsEl.textContent = routeStops.length === 1
+          ? '1 stop selected—add at least one more stop to map a driving route.'
+          : 'Click "+ Add to Route" on any map pin or add all visible stops to plan a drive.';
+        return;
+      }
+
+      const fallbackCoords = routeStops.map(s => [s.lat, s.lng]);
+      const coordString = routeStops.map(s => `${s.lng},${s.lat}`).join(';');
+      const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${coordString}?overview=full&geometries=geojson`;
+
+      try {
+        const res = await fetch(osrmUrl);
+        const data = await res.json();
+        if (data && data.code === 'Ok' && data.routes && data.routes[0]) {
+          const route = data.routes[0];
+          const latLngs = route.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+          L.polyline(latLngs, {
+            color: '#22c55e',
+            weight: 5,
+            opacity: 0.9
+          }).addTo(routeLayer);
+
+          const km = (route.distance / 1000).toFixed(1);
+          const mins = Math.round(route.duration / 60);
+          statsEl.textContent = `${routeStops.length} stops • ~${km} km • ~${mins} min drive`;
+          return;
+        }
+      } catch (err) {
+        console.warn('OSRM routing fallback:', err);
+      }
+
+      L.polyline(fallbackCoords, {
+        color: '#22c55e',
+        weight: 4,
+        dashArray: '6, 8',
+        opacity: 0.85
+      }).addTo(routeLayer);
+      statsEl.textContent = `${routeStops.length} stops selected (straight-line preview; open Google Maps for turn-by-turn).`;
+    }
+
+    function updateRouteUI() {
+      document.getElementById('routeCount').textContent = String(routeStops.length);
+      const listEl = document.getElementById('routeList');
+      const gmapsBtn = document.getElementById('openGoogleMapsRoute');
+
+      listEl.innerHTML = routeStops.map((stop, idx) => `
+        <div class="route-item">
+          <span class="route-item-name"><strong>${idx + 1}.</strong> ${escapeHtml(stop.name)}</span>
+          <div class="route-controls">
+            <button class="small-btn" type="button" onclick="moveRouteStopFromUi(${idx}, -1)" title="Move up">▲</button>
+            <button class="small-btn" type="button" onclick="moveRouteStopFromUi(${idx}, 1)" title="Move down">▼</button>
+            <button class="small-btn" type="button" onclick="toggleRouteStop('${escapeHtml(stop.id)}')" title="Remove">✕</button>
+          </div>
+        </div>
+      `).join('');
+
+      if (routeStops.length >= 1) {
+        gmapsBtn.style.display = '
