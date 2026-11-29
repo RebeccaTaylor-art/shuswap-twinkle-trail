@@ -12,15 +12,22 @@
   />
   <style>
     * { box-sizing: border-box; }
-    body {
+    html, body {
       margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
       font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: #0f172a;
       color: #f8fafc;
     }
     #map {
+      position: fixed;
+      inset: 0;
       width: 100vw;
       height: 100vh;
+      z-index: 1;
+      background: #1e293b;
     }
     .top-bar {
       position: fixed;
@@ -251,7 +258,7 @@
         <option value="Full Griswold">Full Griswold</option>
         <option value="Community Event / Activity">Community Event / Activity</option>
       </select>
-      <span id="pinCount" style="font-size: 0.85rem; color: #cbd5e1;"></span>
+      <span id="pinCount" style="font-size: 0.85rem; color: #cbd5e1;">Loading stops…</span>
     </div>
 
     <div class="panel">
@@ -286,29 +293,19 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.7.1/papaparse.min.js"></script>
   <script>
-    // 1. Published Google Sheet CSV feed URL for 'Form Responses 2':
     const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSusGA_jPsB_cFB8ZCyr8sA6C7rZuzchioqsZ2VtOp53HGFgFXJUxUfmZtMFhcM6K13d3m-eEfw7hFz/pub?gid=976255138&single=true&output=csv';
-
-    // 2. Your Google Form link:
     const FORM_URL = 'https://docs.google.com/forms/d/e/1FAIpQLScU7Tp0O1hLgAzcQA8_PaeByN6QxCRV2B5JHOtOz9_Fr1Qpug/viewform?usp=preview';
 
     document.getElementById('addBtn').href = FORM_URL;
 
-    // Centered around Sorrento / Blind Bay / Shuswap
-    const map = L.map('map').setView([50.8172, -119.3535], 11);
-
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; OpenStreetMap contributors'
-    }).addTo(map);
-
-    const markerLayer = L.layerGroup().addTo(map);
-    const routeLayer = L.layerGroup().addTo(map);
+    let map;
+    let markerLayer;
+    let routeLayer;
     let allStops = [];
     let routeStops = [];
 
     function findValue(row, prefixes) {
-      const keys = Object.keys(row);
+      const keys = Object.keys(row || {});
       for (const prefix of prefixes) {
         const match = keys.find(k => k.trim().toLowerCase().startsWith(prefix.toLowerCase()));
         if (match && row[match] && String(row[match]).trim() !== '') {
@@ -332,7 +329,7 @@
       return idMatch ? idMatch[1] : '';
     }
 
-    function handleImageError(imgEl, fileId) {
+    window.handleImageError = function(imgEl, fileId) {
       if (!fileId) {
         imgEl.style.display = 'none';
         return;
@@ -344,7 +341,7 @@
       } else {
         imgEl.style.display = 'none';
       }
-    }
+    };
 
     function buildMediaHtml(rawMedia) {
       if (!rawMedia) return '';
@@ -430,6 +427,10 @@
       updateRouteUI();
     }
 
+    window.moveRouteStopFromUi = function(idx, delta) {
+      moveRouteStop(idx, delta);
+    };
+
     function buildGoogleMapsRouteUrl(stops) {
       if (stops.length === 0) return '#';
       const origin = `${stops[0].lat},${stops[0].lng}`;
@@ -437,5 +438,235 @@
       const waypoints = stops.slice(1, -1).map(s => `${s.lat},${s.lng}`).join('|');
 
       let url = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}&travelmode=driving`;
-      if (waypoints
-          
+      if (waypoints) {
+        url += `&waypoints=${encodeURIComponent(waypoints)}`;
+      }
+      return url;
+    }
+
+    async function drawDrivingRoute() {
+      if (!routeLayer) return;
+      routeLayer.clearLayers();
+      const statsEl = document.getElementById('routeStats');
+
+      if (routeStops.length < 2) {
+        statsEl.textContent = routeStops.length === 1
+          ? '1 stop selected—add at least one more stop to map a driving route.'
+          : 'Click "+ Add to Route" on any map pin or add all visible stops to plan a drive.';
+        return;
+      }
+
+      const fallbackCoords = routeStops.map(s => [s.lat, s.lng]);
+      const coordString = routeStops.map(s => `${s.lng},${s.lat}`).join(';');
+      const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${coordString}?overview=full&geometries=geojson`;
+
+      try {
+        const res = await fetch(osrmUrl);
+        const data = await res.json();
+        if (data && data.code === 'Ok' && data.routes && data.routes[0]) {
+          const route = data.routes[0];
+          const latLngs = route.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+          L.polyline(latLngs, {
+            color: '#22c55e',
+            weight: 5,
+            opacity: 0.9
+          }).addTo(routeLayer);
+
+          const km = (route.distance / 1000).toFixed(1);
+          const mins = Math.round(route.duration / 60);
+          statsEl.textContent = `${routeStops.length} stops • ~${km} km • ~${mins} min drive`;
+          return;
+        }
+      } catch (err) {
+        console.warn('OSRM routing fallback:', err);
+      }
+
+      L.polyline(fallbackCoords, {
+        color: '#22c55e',
+        weight: 4,
+        dashArray: '6, 8',
+        opacity: 0.85
+      }).addTo(routeLayer);
+      statsEl.textContent = `${routeStops.length} stops selected (straight-line preview; open Google Maps for turn-by-turn).`;
+    }
+
+    function updateRouteUI() {
+      document.getElementById('routeCount').textContent = String(routeStops.length);
+      const listEl = document.getElementById('routeList');
+      const gmapsBtn = document.getElementById('openGoogleMapsRoute');
+
+      listEl.innerHTML = routeStops.map((stop, idx) => `
+        <div class="route-item">
+          <span class="route-item-name"><strong>${idx + 1}.</strong> ${escapeHtml(stop.name)}</span>
+          <div class="route-controls">
+            <button class="small-btn" type="button" onclick="moveRouteStopFromUi(${idx}, -1)" title="Move up">▲</button>
+            <button class="small-btn" type="button" onclick="moveRouteStopFromUi(${idx}, 1)" title="Move down">▼</button>
+            <button class="small-btn" type="button" onclick="toggleRouteStop('${escapeHtml(stop.id)}')" title="Remove">✕</button>
+          </div>
+        </div>
+      `).join('');
+
+      if (routeStops.length >= 1) {
+        gmapsBtn.style.display = 'block';
+        gmapsBtn.href = buildGoogleMapsRouteUrl(routeStops);
+      } else {
+        gmapsBtn.style.display = 'none';
+        gmapsBtn.href = '#';
+      }
+
+      drawDrivingRoute();
+    }
+
+    function getVisibleStops(selectedCategory) {
+      return allStops.filter(stop => {
+        if (selectedCategory !== 'ALL' && stop.type.toLowerCase() !== selectedCategory.toLowerCase()) {
+          return false;
+        }
+        return true;
+      });
+    }
+
+    function renderMarkers(selectedCategory) {
+      if (!markerLayer) return;
+      markerLayer.clearLayers();
+      const visible = getVisibleStops(selectedCategory);
+
+      visible.forEach(stop => {
+        const gmapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(stop.lat + ',' + stop.lng)}`;
+        const mediaHtml = buildMediaHtml(stop.media);
+        const inRoute = isStopInRoute(stop.id);
+
+        const popupHtml = `
+          <div class="popup-title">${escapeHtml(stop.name)}</div>
+          <div class="popup-meta">${escapeHtml(stop.type)}${stop.address ? '<br>' + escapeHtml(stop.address) : ''}</div>
+          ${mediaHtml}
+          ${stop.desc ? `<div class="popup-desc">${escapeHtml(stop.desc)}</div>` : ''}
+          <div class="popup-actions">
+            <button
+              type="button"
+              class="popup-route-btn ${inRoute ? 'in-route' : ''}"
+              onclick="toggleRouteStop('${escapeHtml(stop.id)}')"
+            >
+              ${inRoute ? '✓ In Route (Remove)' : '+ Add to Route'}
+            </button>
+            <a class="popup-link" href="${gmapsUrl}" target="_blank" rel="noopener noreferrer">Open in Google Maps →</a>
+          </div>
+        `;
+
+        L.marker([stop.lat, stop.lng], { icon: getIconForType(stop.type) })
+          .bindPopup(popupHtml)
+          .addTo(markerLayer);
+      });
+
+      document.getElementById('pinCount').textContent = `${visible.length} stop${visible.length === 1 ? '' : 's'}`;
+    }
+
+    function initMapAndData() {
+      try {
+        map = L.map('map').setView([50.8172, -119.3535], 11);
+
+        const osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution: '&copy; OpenStreetMap contributors'
+        });
+
+        const cartoLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+          maxZoom: 19,
+          attribution: '&copy; OpenStreetMap &copy; CARTO'
+        });
+
+        osmLayer.on('tileerror', () => {
+          if (!map.hasLayer(cartoLayer)) {
+            cartoLayer.addTo(map);
+          }
+        });
+
+        osmLayer.addTo(map);
+        markerLayer = L.layerGroup().addTo(map);
+        routeLayer = L.layerGroup().addTo(map);
+
+        setTimeout(() => map.invalidateSize(), 150);
+      } catch (err) {
+        console.error('Map init error:', err);
+        document.getElementById('pinCount').textContent = 'Map error: ' + err.message;
+        return;
+      }
+
+      document.getElementById('categoryFilter').addEventListener('change', (e) => {
+        renderMarkers(e.target.value);
+      });
+
+      document.getElementById('toggleRouteBtn').addEventListener('click', () => {
+        document.getElementById('routeDrawer').classList.toggle('open');
+      });
+
+      document.getElementById('closeRouteBtn').addEventListener('click', () => {
+        document.getElementById('routeDrawer').classList.remove('open');
+      });
+
+      document.getElementById('addVisibleBtn').addEventListener('click', () => {
+        const visible = getVisibleStops(document.getElementById('categoryFilter').value);
+        visible.forEach(stop => {
+          if (!isStopInRoute(stop.id)) {
+            routeStops.push(stop);
+          }
+        });
+        updateRouteUI();
+        renderMarkers(document.getElementById('categoryFilter').value);
+      });
+
+      document.getElementById('clearRouteBtn').addEventListener('click', () => {
+        routeStops = [];
+        updateRouteUI();
+        renderMarkers(document.getElementById('categoryFilter').value);
+      });
+
+      Papa.parse(CSV_URL, {
+        download: true,
+        header: true,
+        skipEmptyLines: true,
+        complete: function(results) {
+          try {
+            const rows = results.data || [];
+            allStops = rows
+              .map((row, idx) => {
+                const lat = parseFloat(row.Latitude);
+                const lng = parseFloat(row.Longitude);
+                if (Number.isNaN(lat) || Number.isNaN(lng)) return null;
+
+                const type = findValue(row, ['Display Type']) || 'Festive Lights';
+                const name = findValue(row, ['Display name']) || 'Holiday Display';
+                const address = findValue(row, ['Street Address']);
+                const desc = findValue(row, ['Description']);
+                const media = findValue(row, ['Upload a photo', 'Photo']);
+
+                return {
+                  id: `stop-${idx}-${Math.round(lat * 10000)}-${Math.round(lng * 10000)}`,
+                  lat,
+                  lng,
+                  type,
+                  name,
+                  address,
+                  desc,
+                  media
+                };
+              })
+              .filter(Boolean);
+
+            renderMarkers('ALL');
+          } catch (parseErr) {
+            console.error('Row processing error:', parseErr);
+            document.getElementById('pinCount').textContent = 'Error reading stops';
+          }
+        },
+        error: function(err) {
+          console.error('Error loading CSV:', err);
+          document.getElementById('pinCount').textContent = 'Could not load map data';
+        }
+      });
+    }
+
+    window.addEventListener('DOMContentLoaded', initMapAndData);
+  </script>
+</body>
+</html>
