@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Shuswap Twinkle Trail Map</title>
+
+  <!-- Leaflet 1.9.4 CSS -->
+  <link
+    rel="stylesheet"
+    href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css"
+  />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+    }
+    #map {
+      width: 100vw;
+      height: 100vh;
+    }
+    .top-bar {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      z-index: 1000;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+    .panel {
+      pointer-events: auto;
+      background: rgba(15, 23, 42, 0.92);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 12px;
+      padding: 10px 14px;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.35);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .title {
+      font-weight: 700;
+      font-size: 1rem;
+      margin-right: 4px;
+    }
+    select, .btn {
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      padding: 7px 11px;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+    select {
+      background: #1e293b;
+      color: #f8fafc;
+    }
+    .btn {
+      background: #dc2626;
+      color: #ffffff;
+      font-weight: 600;
+      text-decoration: none;
+      border-color: transparent;
+    }
+    .btn:hover {
+      background: #b91c1c;
+    }
+    .pin-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      border: 2px solid #ffffff;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+      font-size: 17px;
+      line-height: 1;
+      transform: translate(-8px, -8px);
+    }
+    .pin-lights { background: #eab308; }
+    .pin-griswold { background: #dc2626; width: 36px; height: 36px; font-size: 19px; transform: translate(-10px, -10px); }
+    .pin-event { background: #7c3aed; }
+    .pin-other { background: #0284c7; }
+    .popup-title { font-weight: 700; font-size: 1rem; margin-bottom: 4px; color: #0f172a; }
+    .popup-meta { font-size: 0.85rem; color: #475569; margin-bottom: 6px; }
+    .popup-desc { font-size: 0.9rem; color: #1e293b; margin-bottom: 8px; white-space: pre-line; }
+    .popup-link { display: inline-block; font-weight: 600; color: #b91c1c; text-decoration: none; }
+    .popup-link:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <div class="panel">
+      <span class="title">🎄 Shuswap Twinkle Trail</span>
+      <select id="categoryFilter" aria-label="Filter by Display Type">
+        <option value="ALL">All Displays</option>
+        <option value="Festive Lights">Festive Lights</option>
+        <option value="Full Griswold">Full Griswold</option>
+        <option value="Community Event / Activity">Community Event / Activity</option>
+      </select>
+      <span id="pinCount" style="font-size: 0.85rem; color: #cbd5e1;"></span>
+    </div>
+
+    <div class="panel">
+      <a id="addBtn" class="btn" href="#" target="_blank" rel="noopener noreferrer">+ Add Your Display</a>
+    </div>
+  </div>
+
+  <div id="map"></div>
+
+  <!-- Leaflet 1.9.4 JS & PapaParse 5.7.1 JS -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.7.1/papaparse.min.js"></script>
+  <script>
+    // 1. Paste your published Google Sheet CSV link inside the single quotes below:
+    const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSusGA_jPsB_cFB8ZCyr8sA6C7rZuzchioqsZ2VtOp53HGFgFXJUxUfmZtMFhcM6K13d3m-eEfw7hFz/pub?gid=976255138&single=true&output=csv';
+
+    // 2. Your Google Form short link:
+    const FORM_URL = 'https://tinyurl.com/ShuswapTwinkleTrail';
+
+    document.getElementById('addBtn').href = FORM_URL;
+
+    // Centered around Sorrento / Blind Bay / Shuswap
+    const map = L.map('map').setView([50.8172, -119.3535], 11);
+
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+
+    const markerLayer = L.layerGroup().addTo(map);
+    let allRows = [];
+
+    function findValue(row, prefixes) {
+      const keys = Object.keys(row);
+      for (const prefix of prefixes) {
+        const match = keys.find(k => k.trim().toLowerCase().startsWith(prefix.toLowerCase()));
+        if (match && row[match] && String(row[match]).trim() !== '') {
+          return String(row[match]).trim();
+        }
+      }
+      return '';
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function getIconForType(typeText) {
+      const t = String(typeText || '').toLowerCase();
+      let cls = 'pin-other';
+      let glyph = '✨';
+
+      if (t.includes('griswold')) {
+        cls = 'pin-griswold';
+        glyph = '🎅';
+      } else if (t.includes('event') || t.includes('activity') || t.includes('community')) {
+        cls = 'pin-event';
+        glyph = '🎁';
+      } else if (t.includes('light')) {
+        cls = 'pin-lights';
+        glyph = '🎄';
+      }
+
+      return L.divIcon({
+        className: '',
+        html: `<div class="pin-badge ${cls}">${glyph}</div>`,
+        iconSize: [16, 16],
+        iconAnchor: [0, 0],
+        popupAnchor: [8, -10]
+      });
+    }
+
+    function renderMarkers(selectedCategory) {
+      markerLayer.clearLayers();
+      let shown = 0;
+
+      allRows.forEach(row => {
+        const lat = parseFloat(row.Latitude);
+        const lng = parseFloat(row.Longitude);
+        if (Number.isNaN(lat) || Number.isNaN(lng)) return;
+
+        const type = findValue(row, ['Display Type']) || 'Festive Lights';
+        if (selectedCategory !== 'ALL' && type.toLowerCase() !== selectedCategory.toLowerCase()) {
+          return;
+        }
+
+        const name = findValue(row, ['Display name']) || 'Holiday Display';
+        const address = findValue(row, ['Street Address']);
+        const desc = findValue(row, ['Description']);
+
+        const gmapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(lat + ',' + lng)}`;
+
+        const popupHtml = `
+          <div class="popup-title">${escapeHtml(name)}</div>
+          <div class="popup-meta">${escapeHtml(type)}${address ? '<br>' + escapeHtml(address) : ''}</div>
+          ${desc ? `<div class="popup-desc">${escapeHtml(desc)}</div>` : ''}
+          <a class="popup-link" href="${gmapsUrl}" target="_blank" rel="noopener noreferrer">Open in Google Maps →</a>
+        `;
+
+        L.marker([lat, lng], { icon: getIconForType(type) })
+          .bindPopup(popupHtml)
+          .addTo(markerLayer);
+
+        shown++;
+      });
+
+      document.getElementById('pinCount').textContent = `${shown} stop${shown === 1 ? '' : 's'}`;
+    }
+
+    document.getElementById('categoryFilter').addEventListener('change', (e) => {
+      renderMarkers(e.target.value);
+    });
+
+    Papa.parse(CSV_URL, {
+      download: true,
+      header: true,
+      skipEmptyLines: true,
+      complete: function(results) {
+        allRows = results.data || [];
+        renderMarkers('ALL');
+      },
+      error: function(err) {
+        console.error('Error loading CSV:', err);
+        document.getElementById('pinCount').textContent = 'Could not load map data';
+      }
+    });
+  </script>
+</body>
+</html>
