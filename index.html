@@ -53,7 +53,7 @@
       font-size: 1rem;
       margin-right: 4px;
     }
-    select, .btn {
+    select, .btn, .small-btn {
       border-radius: 8px;
       border: 1px solid rgba(255, 255, 255, 0.2);
       padding: 7px 11px;
@@ -73,6 +73,105 @@
     }
     .btn:hover {
       background: #b91c1c;
+    }
+    .btn-route {
+      background: #15803d;
+      color: #ffffff;
+      font-weight: 600;
+      border-color: transparent;
+    }
+    .btn-route:hover {
+      background: #166534;
+    }
+    .route-drawer {
+      position: fixed;
+      top: 72px;
+      right: 12px;
+      width: min(350px, calc(100vw - 24px));
+      max-height: calc(100vh - 90px);
+      overflow-y: auto;
+      z-index: 1000;
+      background: rgba(15, 23, 42, 0.95);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 12px;
+      padding: 14px;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .route-drawer.open {
+      display: flex;
+    }
+    .route-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 700;
+      font-size: 0.98rem;
+    }
+    .route-stats {
+      font-size: 0.85rem;
+      color: #86efac;
+      background: rgba(20, 83, 45, 0.45);
+      border: 1px solid rgba(134, 239, 172, 0.25);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    .route-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .route-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: #1e293b;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 0.86rem;
+    }
+    .route-item-name {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .route-controls {
+      display: flex;
+      gap: 4px;
+    }
+    .small-btn {
+      padding: 3px 7px;
+      font-size: 0.78rem;
+      background: #334155;
+      color: #f8fafc;
+      border-color: rgba(255, 255, 255, 0.15);
+    }
+    .small-btn:hover {
+      background: #475569;
+    }
+    .route-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .route-gmaps-btn {
+      display: block;
+      text-align: center;
+      background: #2563eb;
+      color: #ffffff;
+      font-weight: 600;
+      text-decoration: none;
+      padding: 9px 12px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+    }
+    .route-gmaps-btn:hover {
+      background: #1d4ed8;
     }
     .custom-pin {
       width: 44px;
@@ -118,7 +217,27 @@
     .popup-file-link:hover {
       text-decoration: underline;
     }
-    .popup-link { display: inline-block; font-weight: 600; color: #b91c1c; text-decoration: none; }
+    .popup-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-top: 6px;
+    }
+    .popup-route-btn {
+      background: #15803d;
+      color: #ffffff;
+      border: none;
+      border-radius: 6px;
+      padding: 5px 9px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .popup-route-btn.in-route {
+      background: #475569;
+    }
+    .popup-link { display: inline-block; font-weight: 600; color: #b91c1c; text-decoration: none; font-size: 0.86rem; }
     .popup-link:hover { text-decoration: underline; }
   </style>
 </head>
@@ -136,9 +255,30 @@
     </div>
 
     <div class="panel">
+      <button id="toggleRouteBtn" class="btn-route" type="button">🚗 Route (<span id="routeCount">0</span>)</button>
       <a id="addBtn" class="btn" href="#" target="_blank" rel="noopener noreferrer">+ Add Your Display</a>
     </div>
   </div>
+
+  <aside id="routeDrawer" class="route-drawer" aria-label="Driving Route Builder">
+    <div class="route-header">
+      <span>🚗 Driving Route Builder</span>
+      <button id="closeRouteBtn" class="small-btn" type="button">✕</button>
+    </div>
+    <div id="routeStats" class="route-stats">
+      Click "+ Add to Route" on any map pin or add all visible stops to plan a drive.
+    </div>
+    <div id="routeList" class="route-list"></div>
+    <div class="route-actions">
+      <a id="openGoogleMapsRoute" class="route-gmaps-btn" href="#" target="_blank" rel="noopener noreferrer" style="display:none;">
+        Open Full Route in Google Maps ↗
+      </a>
+      <div style="display:flex; gap:6px;">
+        <button id="addVisibleBtn" class="small-btn" type="button" style="flex:1; padding:7px;">+ Add Visible Stops</button>
+        <button id="clearRouteBtn" class="small-btn" type="button" style="padding:7px;">Clear</button>
+      </div>
+    </div>
+  </aside>
 
   <div id="map"></div>
 
@@ -163,7 +303,9 @@
     }).addTo(map);
 
     const markerLayer = L.layerGroup().addTo(map);
-    let allRows = [];
+    const routeLayer = L.layerGroup().addTo(map);
+    let allStops = [];
+    let routeStops = [];
 
     function findValue(row, prefixes) {
       const keys = Object.keys(row);
@@ -263,63 +405,37 @@
       });
     }
 
-    function renderMarkers(selectedCategory) {
-      markerLayer.clearLayers();
-      let shown = 0;
-
-      allRows.forEach(row => {
-        const lat = parseFloat(row.Latitude);
-        const lng = parseFloat(row.Longitude);
-        if (Number.isNaN(lat) || Number.isNaN(lng)) return;
-
-        const type = findValue(row, ['Display Type']) || 'Festive Lights';
-        if (selectedCategory !== 'ALL' && type.toLowerCase() !== selectedCategory.toLowerCase()) {
-          return;
-        }
-
-        const name = findValue(row, ['Display name']) || 'Holiday Display';
-        const address = findValue(row, ['Street Address']);
-        const desc = findValue(row, ['Description']);
-        const media = findValue(row, ['Upload a photo', 'Photo']);
-
-        const gmapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(lat + ',' + lng)}`;
-        const mediaHtml = buildMediaHtml(media);
-
-        const popupHtml = `
-          <div class="popup-title">${escapeHtml(name)}</div>
-          <div class="popup-meta">${escapeHtml(type)}${address ? '<br>' + escapeHtml(address) : ''}</div>
-          ${mediaHtml}
-          ${desc ? `<div class="popup-desc">${escapeHtml(desc)}</div>` : ''}
-          <a class="popup-link" href="${gmapsUrl}" target="_blank" rel="noopener noreferrer">Open in Google Maps →</a>
-        `;
-
-        L.marker([lat, lng], { icon: getIconForType(type) })
-          .bindPopup(popupHtml)
-          .addTo(markerLayer);
-
-        shown++;
-      });
-
-      document.getElementById('pinCount').textContent = `${shown} stop${shown === 1 ? '' : 's'}`;
+    function isStopInRoute(stopId) {
+      return routeStops.some(s => s.id === stopId);
     }
 
-    document.getElementById('categoryFilter').addEventListener('change', (e) => {
-      renderMarkers(e.target.value);
-    });
-
-    Papa.parse(CSV_URL, {
-      download: true,
-      header: true,
-      skipEmptyLines: true,
-      complete: function(results) {
-        allRows = results.data || [];
-        renderMarkers('ALL');
-      },
-      error: function(err) {
-        console.error('Error loading CSV:', err);
-        document.getElementById('pinCount').textContent = 'Could not load map data';
+    window.toggleRouteStop = function(stopId) {
+      const idx = routeStops.findIndex(s => s.id === stopId);
+      if (idx >= 0) {
+        routeStops.splice(idx, 1);
+      } else {
+        const found = allStops.find(s => s.id === stopId);
+        if (found) routeStops.push(found);
       }
-    });
-  </script>
-</body>
-</html>
+      updateRouteUI();
+      renderMarkers(document.getElementById('categoryFilter').value);
+    };
+
+    function moveRouteStop(index, delta) {
+      const target = index + delta;
+      if (target < 0 || target >= routeStops.length) return;
+      const temp = routeStops[index];
+      routeStops[index] = routeStops[target];
+      routeStops[target] = temp;
+      updateRouteUI();
+    }
+
+    function buildGoogleMapsRouteUrl(stops) {
+      if (stops.length === 0) return '#';
+      const origin = `${stops[0].lat},${stops[0].lng}`;
+      const destination = `${stops[stops.length - 1].lat},${stops[stops.length - 1].lng}`;
+      const waypoints = stops.slice(1, -1).map(s => `${s.lat},${s.lng}`).join('|');
+
+      let url = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}&travelmode=driving`;
+      if (waypoints
+          
